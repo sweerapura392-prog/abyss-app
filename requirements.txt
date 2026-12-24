@@ -1,0 +1,6 @@
+# Core (required)
+PySide6>=6.6
+psutil>=5.9
+numpy>=1.26
+pywin32>=306; sys_platform == "win32"      # Windows APIs, SAPI voice, LibreHardwareMonitor via WMI
+nvidia-ml-py>=12.535                       # NVML (NVIDIA GPU load/temp/VRAM); harmless without an NVIDIA GPU

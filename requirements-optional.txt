@@ -1,0 +1,4 @@
+# Optional features
+sounddevice>=0.4.6        # push-to-talk microphone capture
+faster-whisper>=1.0       # offline speech recognition
+winsdk>=1.0.0b10; sys_platform == "win32"   # Windows notification listener (best effort)
