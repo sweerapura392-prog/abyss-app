@@ -1,0 +1,9 @@
+{
+  "cpu_temp":       {"levels": [75, 85, 92], "margin": 3, "dwell": 6},
+  "gpu_temp":       {"levels": [78, 86],     "margin": 3, "dwell": 6},
+  "ram_percent":      {"levels": [80, 92],     "margin": 3, "dwell": 10},
+  "gpu_load_percent": {"levels": [80],         "margin": 8, "dwell": 12},
+  "cpu_load_percent": {"levels": [80, 95],     "margin": 8, "dwell": 12},
+  "battery_percent":  {"levels": [20, 10],     "margin": 3, "dwell": 10, "invert": true},
+  "idle_seconds":     {"sleepy": 300, "sleeping": 900}
+}
