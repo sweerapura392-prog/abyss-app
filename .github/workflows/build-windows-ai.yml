@@ -1,0 +1,87 @@
+name: Build installers (normal + with AI)
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Ollama model to bundle (small = fast on ordinary PCs)"
+        default: "qwen2.5:1.5b"
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      MODEL: ${{ inputs.model || 'qwen2.5:1.5b' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - name: Build Abyss.exe
+        run: python installer/build.py
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Build the normal installer
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\abyss_setup.iss'
+
+      - name: Download the Ollama engine
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://github.com/ollama/ollama/releases/latest/download/ollama-windows-amd64.zip" -OutFile ollama.zip
+          New-Item -ItemType Directory -Force dist\Abyss\ai\engine | Out-Null
+          Expand-Archive ollama.zip -DestinationPath dist\Abyss\ai\engine -Force
+          Get-ChildItem dist\Abyss\ai\engine -Recurse -Directory | Where-Object { $_.Name -like "rocm*" } | Remove-Item -Recurse -Force
+          $exe = Get-ChildItem dist\Abyss\ai\engine -Recurse -Filter ollama.exe | Select-Object -First 1
+          if (-not $exe) { throw "ollama.exe not found in the download" }
+          $rel = $exe.FullName.Substring((Resolve-Path dist\Abyss\ai).Path.Length + 1)
+          Write-Host "engine: $rel"
+          Set-Content -Path engine_rel.txt -Value $rel
+
+      - name: Download the model into the bundle
+        shell: pwsh
+        env:
+          OLLAMA_HOST: "127.0.0.1:11435"
+          OLLAMA_MODELS: ${{ github.workspace }}\dist\Abyss\ai\models
+        run: |
+          $rel = (Get-Content engine_rel.txt).Trim()
+          $exe = "dist\Abyss\ai\$rel"
+          $p = Start-Process -FilePath $exe -ArgumentList "serve" -PassThru -WindowStyle Hidden
+          $ok = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            try { Invoke-RestMethod http://127.0.0.1:11435/api/version | Out-Null; $ok = $true; break } catch { Start-Sleep 1 }
+          }
+          if (-not $ok) { throw "engine did not start" }
+          & $exe pull $env:MODEL
+          if ($LASTEXITCODE -ne 0) { throw "model download failed" }
+          Stop-Process -Id $p.Id -Force
+          Get-Process ollama* -ErrorAction SilentlyContinue | Stop-Process -Force
+
+      - name: Write bundle info and licences
+        shell: pwsh
+        run: |
+          $rel = (Get-Content engine_rel.txt).Trim()
+          @{ engine = $rel; models = "models"; model = $env:MODEL; port = 11435 } | ConvertTo-Json | Set-Content dist\Abyss\ai\bundle.json
+          @"
+          This installer bundles third-party software:
+          - Ollama (https://github.com/ollama/ollama), MIT License.
+          - AI model: $env:MODEL, as distributed through the Ollama library. Qwen2.5 models of 0.5B/1.5B size are
+            released by Alibaba Cloud under the Apache License 2.0 (https://huggingface.co/Qwen). Other models have their own licences.
+          The AI runs entirely on this computer. Abyss never sends your conversations anywhere.
+          "@ | Set-Content dist\Abyss\ai\LICENSES.txt
+
+      - name: Build the Abyss + AI installer
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DWITHAI installer\abyss_setup.iss'
+
+      - name: Show sizes
+        shell: pwsh
+        run: |
+          Get-ChildItem dist_installer\*.exe | ForEach-Object { "{0}  {1:N0} MB" -f $_.Name, ($_.Length / 1MB) }
+          $big = Get-ChildItem dist_installer\Abyss-AI-Setup-*.exe | Where-Object { $_.Length -gt 2GB }
+          if ($big) { Write-Warning "AI installer is over GitHub's 2 GB release-file limit. Re-run with a smaller model (qwen2.5:0.5b)." }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Abyss-Installers
+          path: dist_installer/*.exe
+          compression-level: 0
