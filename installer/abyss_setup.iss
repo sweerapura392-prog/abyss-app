@@ -1,8 +1,15 @@
-; Inno Setup 6 script - builds Abyss-Setup-1.0.0.exe (installer + uninstaller)
-; Prerequisite: run installer\build.py first so dist\Abyss\Abyss.exe exists.
+; Inno Setup 6 script.
+;   ISCC installer\abyss_setup.iss          -> Abyss-Setup-1.0.0.exe       (normal, small)
+;   ISCC /DWITHAI installer\abyss_setup.iss -> Abyss-AI-Setup-1.0.0.exe    (bundles the AI engine + model)
+; Prerequisite: installer\build.py has produced dist\Abyss\Abyss.exe (the AI build also needs dist\Abyss\ai).
 #define AppName "Abyss"
 #define AppVersion "1.0.0"
 #define AppPublisher "NEXUS: NYRO"
+#ifdef WITHAI
+  #define OutName "Abyss-AI-Setup-" + AppVersion
+#else
+  #define OutName "Abyss-Setup-" + AppVersion
+#endif
 
 [Setup]
 AppId={{B7C1E0D4-5A3F-4E8B-9C21-ABY55F00D001}
@@ -15,12 +22,17 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\dist_installer
-OutputBaseFilename=Abyss-Setup-{#AppVersion}
+OutputBaseFilename={#OutName}
 SetupIconFile=..\assets\icons\abyss.ico
 UninstallDisplayIcon={app}\Abyss.exe
 UninstallDisplayName={#AppName}
+#ifdef WITHAI
+Compression=lzma2/normal
+#else
 Compression=lzma2/max
+#endif
 SolidCompression=yes
+DiskSpanning=no
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -35,7 +47,12 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription
 Name: "autostart"; Description: "Start Abyss when Windows starts"; GroupDescription: "Options:"; Flags: unchecked
 
 [Files]
-Source: "..\dist\Abyss\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\Abyss\*"; DestDir: "{app}"; Excludes: "ai\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+#ifdef WITHAI
+; model files are already compressed, so store them as-is (much faster build and install)
+Source: "..\dist\Abyss\ai\models\*"; DestDir: "{app}\ai\models"; Flags: ignoreversion recursesubdirs createallsubdirs nocompression
+Source: "..\dist\Abyss\ai\*"; DestDir: "{app}\ai"; Excludes: "models\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+#endif
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\Abyss.exe"
@@ -47,11 +64,14 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\Abyss.exe"; Tasks: desktopico
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ProjectAbyss"; \
   ValueData: """{app}\Abyss.exe"""; Flags: uninsdeletevalue; Tasks: autostart
 
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}\ai"
+
 [Run]
 Filename: "{app}\Abyss.exe"; Description: "Launch Abyss now"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM Abyss.exe"; Flags: runhidden; RunOnceId: "KillAbyss"
+Filename: "{sys}\taskkill.exe"; Parameters: "/F /T /IM Abyss.exe"; Flags: runhidden; RunOnceId: "KillAbyss"
 
 [Code]
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

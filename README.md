@@ -23,7 +23,8 @@ Try without real sensors: `python main.py --mock-sensors`.
 |---|---|
 | **CPU/GPU temperatures & fan speeds** | Run [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (as administrator, keep it running; minimised is fine). Abyss reads its WMI interface. Without it, temperatures show "unavailable" - never a guess. |
 | **NVIDIA GPU load/VRAM/temp** | Automatic through NVML (`nvidia-ml-py`, installed by default) when an NVIDIA driver is present. |
-| **Local AI brain** | Install [Ollama](https://ollama.com/download), `ollama pull llama3.2:3b`, then Settings → AI → enable, *Refresh models*, *Test connection*. Only `127.0.0.1`/`localhost` is accepted as host. |
+| **Local AI brain (bundled)** | The **Abyss + AI** installer ships its own engine and model; AI is on automatically after install (see `installer/INSTALLER.md`). |
+| **Local AI brain (your own)** | Install [Ollama](https://ollama.com/download), `ollama pull llama3.2:3b`, then Settings → AI → enable, *Refresh models*, *Test connection*. Only `127.0.0.1`/`localhost` is accepted as host. |
 | **Voice** | `pip install -r requirements-optional.txt`; Settings → Privacy → *Allow microphone*; Settings → Voice → enable. Speech models are **not** downloaded automatically: run `python -m abyss.tools.fetch_models --whisper base` (explicit, one-time, the only networked action in the project). TTS uses built-in Windows SAPI voices, or Piper if `piper.exe` + a voice are installed (`--piper en_US-lessac-medium`). |
 | **Notifications** | Settings → Privacy → enable *Notification awareness*, then allow apps one by one. `pip install winsdk` for the Windows listener (see limitations). |
 
@@ -44,6 +45,20 @@ Try without real sensors: `python main.py --mock-sensors`.
 Tray icon: show/hide, talk, status, settings, sleep, privacy mode, click-through, listen, exit.
 Chat commands that work with no AI: `status`, `remember that …`, `what do you remember`, `be sarcastic`, `go to sleep`, `wake up`, `privacy mode on`, `open settings`.
 
+## Commands: web search, open sites, notes and PDFs (off by default)
+Turn on in **Settings > Commands**. Works from the chat window and by voice.
+| Say / type | What happens |
+|---|---|
+| `search youtube for lofi beats`, `google best pizza`, `search cats on wikipedia` | Opens that search in your default browser (asks first) |
+| `play <song> on youtube` | Opens YouTube search results. Abyss cannot start playback itself |
+| `open github`, `go to example.com` | Opens the site (built-in list + your own in Settings; unknown domains always ask) |
+| `make a note: buy milk` | Saves a .txt note |
+| `make a pdf saying <text>` | Saves your text as a PDF |
+| `make a pdf about black holes` | The local AI writes a short document and saves it as a PDF (needs the AI) |
+| `save this conversation as a pdf`, `open my documents folder` | Saves/opens `Documents\Abyss` |
+Safety: only http(s) links to real domains (no file:, localhost, IPs or logins); files are created only in one folder and never
+overwrite or delete anything; AI-written PDFs carry a "may contain mistakes" footer. It cannot read or edit your existing files.
+
 ## Architecture
 ```
 main.py                 launcher (+ crash supervisor)
@@ -60,7 +75,7 @@ abyss/interface/        speech_bubble, interaction_menu, settings_window, diagno
 abyss/security/         privacy_manager, permission_manager
 abyss/tools/            setup_check, fetch_models
 config/                 default_settings.json, thresholds.json
-tests/                  90 automated tests
+tests/                  125 automated tests
 ```
 Design notes: all subsystems talk through a thread-safe `EventBus` (queued Qt signal) so background threads (monitoring, AI,
 STT/TTS, notifications) never touch widgets. Expressions are parameter sets driven through critically-damped springs, selected
@@ -104,6 +119,7 @@ Legend: **T** = implemented and covered by automated tests (run headless on Linu
 | PyInstaller spec + icon generation | I (icon generation run; full exe build not run here) |
 
 ## Known limitations (honest list)
+0. **Commands:** playback of a specific song, controlling other apps, and reading/editing existing documents are not possible. Document quality depends on the small local model (short, simple, can contain errors).
 1. **Not run on a real Windows 11 desktop.** Development/testing happened headless (Qt offscreen) on Linux. Everything Windows-specific (WMI/LibreHardwareMonitor, PDH, SAPI, registry autostart, Win32 foreground/idle calls, always-on-top/click-through behaviour, per-pixel transparency hit-testing, PyInstaller build) is written defensively with fallbacks but needs a first run on Windows; expect small fixes.
 2. **Temperatures/fans need LibreHardwareMonitor** running (admin). Windows exposes no reliable built-in API. Otherwise they are reported unavailable.
 3. **GPU load/VRAM only for NVIDIA** (NVML). AMD/Intel get temperature/fan through LibreHardwareMonitor only.
@@ -114,6 +130,6 @@ Legend: **T** = implemented and covered by automated tests (run headless on Linu
 8. Visual polish was verified through rendered contact sheets, not on live hardware; animation feel may need tuning (all springs/constants live in `expression_engine.py` / `animation_engine.py`).
 
 ## Tests
-`pip install -r requirements-dev.txt && python -m pytest tests` - 90 tests: expressions/transitions/hysteresis/blinking, gestures and interactions,
+`pip install -r requirements-dev.txt && python -m pytest tests` - 125 tests: expressions/transitions/hysteresis/blinking, gestures and interactions,
 personality, memory/DB, monitoring (mock + real psutil, thread lifecycle, soak), AI client/manager (fake Ollama server, failures, privacy),
 awareness/permissions/notifications, full-application wiring, settings, crash records, shutdown.

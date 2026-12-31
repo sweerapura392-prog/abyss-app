@@ -171,12 +171,12 @@ def test_secret_toggles_diagnostic_tab(qapp, make_app, settings):
 
 def test_windows_construct(qapp, make_app):
     a = make_app()
-    for name in ("settings", "memories", "talk", "status", "personality", "privacy", "voice", "appearance"):
+    for name in ("settings", "memories", "talk", "status", "personality", "privacy", "voice", "appearance", "commands"):
         a.open_window(name)
     a.show_menu()
     a.menu.hide()
     s = a._windows["settings"]
-    assert s.tabs.count() == 7
+    assert s.tabs.count() == 8
     a.submit_text("hello")
     spin(qapp, 0.1)
 

@@ -30,3 +30,32 @@ been tested on Windows.
 * **Updates:** run the new installer over the old one; it replaces the program and keeps user data.
 * After you have the .exe, put it in the website's `downloads` folder, update the name in `server.py` (`FILE`) and the
   install steps on the page (they currently describe the Python route).
+
+---
+# The "Abyss + AI" installer (bundled local AI)
+
+A second, large installer that includes an AI engine (Ollama) and a small model. After installing, Abyss starts the
+engine itself and switches the AI on the first time, with no separate setup and no internet needed.
+
+**How it behaves**
+* The engine runs on a private port (11435) with its own model folder inside the Abyss install folder, so it never
+  interferes with an Ollama the user may already have.
+* Abyss starts it at launch and stops it on exit. On Windows it is also placed in a Job Object, so it is killed even if
+  Abyss crashes. The uninstaller ends it too (`taskkill /T`) and deletes the `ai` folder.
+* AI is switched on only the first time. If the user turns it off in Settings > AI, it stays off.
+  "Use bundled AI engine" can be unticked in the same tab.
+* Installing the AI version over the normal one (same app id) upgrades it in place; user data is kept.
+
+**Building it (GitHub, no tools needed)** - repo `abyss-app` > Actions > **Build installers (normal + with AI)** > Run workflow.
+The model defaults to `qwen2.5:1.5b` (about 1 GB, Apache-2.0). Use `qwen2.5:0.5b` for a smaller installer. The run takes
+roughly 20-40 minutes and produces **both** `Abyss-Setup-1.0.0.exe` and `Abyss-AI-Setup-1.0.0.exe` as one artifact.
+
+**Publishing:** GitHub Release files may be at most 2 GB. The workflow prints the installer sizes; if the AI one is over
+2 GB re-run with the 0.5b model. AMD ROCm libraries are removed from the bundle to save about 0.5 GB (CPU and NVIDIA GPUs
+still work; AMD GPUs use the CPU).
+
+**Website:** upload `Abyss-AI-Setup-1.0.0.exe` to the same Release as the normal installer, then in Render add the
+environment variable `AI_AVAILABLE` = `1`. A second "Download Abyss + AI" button then appears on the site.
+
+**Licences:** the bundle contains `ai\LICENSES.txt`. Ollama is MIT; the default model is released under Apache-2.0.
+If you choose a different model, check its licence allows redistribution (some, e.g. Llama, require attribution/terms).
