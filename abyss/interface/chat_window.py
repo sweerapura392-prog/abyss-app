@@ -22,7 +22,7 @@ class ChatWindow(QWidget):
         lay.addWidget(self.view, 1)
         row = QHBoxLayout()
         self.edit = QLineEdit()
-        self.edit.setPlaceholderText("Say something... (try: status, remember that I like tea, be playful)")
+        self.edit.setPlaceholderText("Say something... (try: status, search youtube for lofi, make a note: ...)")
         self.edit.returnPressed.connect(self._send)
         self.send = QPushButton("Send")
         self.send.clicked.connect(self._send)

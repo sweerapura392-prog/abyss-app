@@ -20,7 +20,7 @@ class _Bridge(QObject):
 
 
 class SettingsWindow(QWidget):
-    TABS = ["Appearance", "Personality", "Monitoring", "AI", "Voice", "Privacy", "System"]
+    TABS = ["Appearance", "Personality", "Monitoring", "AI", "Voice", "Privacy", "Commands", "System"]
 
     def __init__(self, app):
         super().__init__()
@@ -217,7 +217,8 @@ class SettingsWindow(QWidget):
 
     def _build_ai(self, f):
         self.check(f, "Enable local AI", "ai.enabled", "Uses Ollama on this computer only")
-        self.status_lbl = QLabel("Not checked yet")
+        self.check(f, "Use bundled AI engine", "ai.use_bundled_engine", "Only present in the 'Abyss + AI' installer")
+        self.status_lbl = QLabel(self.app.bundled.status_text())
         self.status_lbl.setWordWrap(True)
         f.addRow("Status", self.status_lbl)
         self.model_combo = QComboBox()
@@ -255,7 +256,7 @@ class SettingsWindow(QWidget):
             self.model_combo.setCurrentText(cur or (info["models"][0] if info["models"] else ""))
             self.model_combo.blockSignals(False)
             self.s.set("ai.model", self.model_combo.currentText().strip())
-            self.status_lbl.setText(f"installed: {info['installed']}, running: {info['running']}, "
+            self.status_lbl.setText(self.app.bundled.status_text() + "\n" + f"installed: {info['installed']}, running: {info['running']}, "
                                     f"models: {len(info['models'])}. {info['message']}")
         self.in_thread(self.app.ai.status, then)
 
@@ -335,6 +336,38 @@ class SettingsWindow(QWidget):
         if QMessageBox.question(self, "Delete all data", "Delete every memory, interaction log, statistic and "
                                 "conversation? The creature's personality state resets too.") == QMessageBox.Yes:
             self.app.wipe_data()
+
+    def _build_commands(self, f):
+        note = QLabel("Lets you say or type things like \"search YouTube for lofi\", \"open github\", \"make a note: ...\", "
+                      "\"make a pdf about ...\". Off by default. Abyss only opens links in your own browser, and only creates "
+                      "new files in the folder below; it never edits or deletes your files.")
+        note.setWordWrap(True)
+        note.setObjectName("dim")
+        f.addRow(note)
+        self.check(f, "Allow commands", "commands.enabled", "Web search, open sites, create notes and PDFs")
+        self.check(f, "Ask before opening websites", "commands.confirm_open", "Recommended")
+        self.check(f, "Open new files after saving", "commands.open_after_save")
+        self.combo(f, "Default search engine", "commands.search_engine", ["Google", "DuckDuckGo", "Bing"],
+                   ["google", "duckduckgo", "bing"])
+        sites = self.s.get("commands.sites", {}) or {}
+        ed = QLineEdit(", ".join(f"{k}={v}" for k, v in sites.items()))
+        ed.setPlaceholderText("Extra sites: name=https://example.com, ...")
+        ed.editingFinished.connect(lambda: self._set_sites(ed.text()))
+        f.addRow("My sites", ed)
+        from ..core.commands import CommandExecutor
+        folder = CommandExecutor(self.s).docs_dir()
+        f.addRow("Files are saved in", QLabel(str(folder)))
+        f.addRow("", self.button("Open that folder", lambda: self.app.commands.ex.open_path(folder)))
+
+    def _set_sites(self, text):
+        from ..core.commands import validate_url
+        out = {}
+        for part in text.split(","):
+            if "=" in part:
+                k, v = part.split("=", 1)
+                if k.strip() and validate_url(v.strip()):
+                    out[k.strip().lower()] = v.strip()
+        self.s.set("commands.sites", out)
 
     def _build_system(self, f):
         self.check(f, "Start with Windows", "system.start_with_windows")

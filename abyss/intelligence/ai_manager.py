@@ -14,6 +14,8 @@ log = logging.getLogger(__name__)
 class AIManager(QObject):
     token = Signal(str)
     finished = Signal(str, str, bool)   # text, mood, used_ai
+    document_ready = Signal(str, str)   # topic, markdown text
+    document_failed = Signal(str)
     failed = Signal(str)
 
     def __init__(self, settings, context, conversation, local_brain, parent=None):
@@ -115,3 +117,38 @@ class AIManager(QObject):
             log.exception("unexpected AI failure")
             self.last_error = str(e)
             self._fallback(text, note="AI error; using built-in brain")
+
+    DOC_PROMPT = ("You write short, clear documents. Start with a title line beginning with '# ', then well-organised "
+                  "content in simple Markdown (short paragraphs, bullet lists, '##' headings), about 250-450 words. "
+                  "Do not invent statistics, quotes or sources; if you are not sure of a fact, say so. "
+                  "No preamble and no closing remarks.")
+
+    def ask_document(self, topic):
+        """Asynchronously writes a document; ends in exactly one document_ready or document_failed signal."""
+        if self.busy():
+            self.document_failed.emit("I'm still busy with another request.")
+            return
+        if not self.enabled() or not self.settings.get("ai.model"):
+            self.document_failed.emit("My AI brain isn't on, so I can't write documents.")
+            return
+        self._cancel.clear()
+        self._thread = threading.Thread(target=self._run_doc, args=(topic,), name="abyss-ai-doc", daemon=True)
+        self._thread.start()
+
+    def _run_doc(self, topic):
+        try:
+            msgs = [{"role": "system", "content": self.DOC_PROMPT},
+                    {"role": "user", "content": f"Write a document about: {topic}"}]
+            opts = {"temperature": 0.6, "num_predict": int(self.settings.get("ai.doc_tokens", 700))}
+            text = "".join(self.client().chat_stream(self.settings.get("ai.model"), msgs, opts, self._cancel)).strip()
+            if self._cancel.is_set():
+                return
+            if not text:
+                raise OllamaError("The model returned an empty reply.")
+            self.document_ready.emit(topic, text)
+        except OllamaError as e:
+            log.warning("document request failed: %s", e)
+            self.document_failed.emit(f"The AI couldn't write it: {str(e)[:120]}")
+        except Exception:
+            log.exception("unexpected document failure")
+            self.document_failed.emit("Something went wrong while writing the document.")

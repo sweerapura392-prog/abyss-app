@@ -16,6 +16,7 @@ from ..creature.face_widget import FaceWidget, Style
 from ..creature.interaction_engine import InteractionEngine
 from ..creature.personality_engine import PersonalityEngine
 from ..intelligence.ai_manager import AIManager
+from ..intelligence.bundled_ollama import BundledOllama
 from ..intelligence.context_builder import ContextBuilder, describe_pc
 from ..intelligence.conversation_manager import ConversationManager
 from ..intelligence.intents import Intent, LocalBrain, parse_intent
@@ -34,6 +35,7 @@ from ..security.permission_manager import PermissionManager
 from ..security.privacy_manager import PrivacyManager
 from ..voice.audio_manager import VoiceManager
 from . import lifecycle
+from .commands import CommandController
 from .event_bus import EventBus
 from .paths import data_dir, resource
 from .scheduler import Scheduler
@@ -41,6 +43,7 @@ from .sound import SoundManager
 from .state_manager import Settings
 
 log = logging.getLogger(__name__)
+COMMAND_INTENTS = {"search", "open_site", "note", "pdf_text", "pdf_chat", "pdf_about", "docs_folder"}
 
 
 class AbyssApplication(QObject):
@@ -101,6 +104,8 @@ class AbyssApplication(QObject):
         self.context = ContextBuilder(s, self.privacy, self.memory, self.personality, self.expressions)
         self.ai = AIManager(s, self.context, self.conversation, LocalBrain(self.personality))
         self.voice = VoiceManager(s, self.perms, self.bus)
+        self.bundled = BundledOllama(s, self.memory, self.bus)
+        self.commands = CommandController(self)
 
         # lazily built windows
         self._windows = {}
@@ -114,6 +119,7 @@ class AbyssApplication(QObject):
             if self.tray:
                 self.tray.show()
         self.behaviour.start()
+        self.bundled.start_async()
         self.scheduler.every("settings_flush", 5, s.flush)
         report = lifecycle.take_crash_report()
         if report:
@@ -148,6 +154,7 @@ class AbyssApplication(QObject):
         b.subscribe("notification", self.behaviour.on_notification)
         b.subscribe("secret", lambda _: s.set("system.diagnostic_mode", not s.get("system.diagnostic_mode", False)))
         b.subscribe("mic_active", self._on_mic)
+        b.subscribe("bundled_ready", self._on_bundled_ready)
         b.subscribe("speaking", lambda on: setattr(self.animation, "talking", bool(on)))
         b.subscribe("voice_text", lambda t: self.submit_text(t, via_voice=True))
         b.subscribe("voice_error", lambda e: self.speaker.say_text(str(e)[:140], key="error"))
@@ -169,6 +176,10 @@ class AbyssApplication(QObject):
         self.bubble.show_text(ev["text"], self.face.frameGeometry())
         if ev.get("key") not in ("error",) and self.settings.get("voice.speak_reactions", False):
             self.voice.speak(ev["text"])
+
+    def _on_bundled_ready(self, payload):
+        if self.bundled.apply(payload):
+            self.speaker.say_text("My AI brain is ready. Try talking to me!", key="ai_ready")
 
     def _on_mic(self, on):
         self.face.set_listening(bool(on))
@@ -251,10 +262,10 @@ class AbyssApplication(QObject):
             self.diagnostics.show()
             self.diagnostics.raise_()
             return
-        if name in ("settings", "personality", "appearance", "voice", "privacy"):
+        if name in ("settings", "personality", "appearance", "voice", "privacy", "commands"):
             w = self._windows.get("settings") or self._windows.setdefault("settings", SettingsWindow(self))
             w.show_tab({"settings": "Appearance", "personality": "Personality", "appearance": "Appearance",
-                        "voice": "Voice", "privacy": "Privacy"}[name])
+                        "voice": "Voice", "privacy": "Privacy", "commands": "Commands"}[name])
             if name == "personality":
                 w.refresh_personality()
             return
@@ -297,19 +308,26 @@ class AbyssApplication(QObject):
             reply = self.run_intent(intent)
             self.conversation.add("user", text)
             self.conversation.add("assistant", reply)
-            self.speaker.say_text(reply, key="reply")
-            if chat:
-                chat.add("creature", reply)
-            if self.settings.get("voice.speak_replies", True):
-                self.voice.speak(reply)
+            self.deliver(reply)
             return
         fg = None
         if self.behaviour.category and self.perms.awareness_allowed():
             fg = f"{self.behaviour.process} ({self.behaviour.category})"
         self.ai.ask(text, self.monitoring.latest(), fg)
 
+    def deliver(self, text):
+        """Show a reply everywhere: speech bubble, open chat window, and voice if enabled."""
+        self.speaker.say_text(text, key="reply")
+        chat = self._windows.get("talk")
+        if chat:
+            chat.add("creature", text)
+        if self.settings.get("voice.speak_replies", True):
+            self.voice.speak(text)
+
     def run_intent(self, it: Intent):
         s = self.settings
+        if it.name in COMMAND_INTENTS:
+            return self.commands.handle(it)
         if it.name == "status":
             self.expressions.request("focused", 40, 3.0, "intent", min_hold=1.5)
             return describe_pc(self.monitoring.latest()) + "."
@@ -363,6 +381,7 @@ class AbyssApplication(QObject):
             ("notifications", self.notifications.stop_listener),
             ("voice", self.voice.shutdown),
             ("ai", self.ai.stop),
+            ("bundled ai engine", self.bundled.stop),
             ("save state", lambda: (self.memory.kv_set("personality", self.personality.to_dict()),
                                     self.memory.flush(), self.settings.save())),
             ("face", lambda: (self.face.save_position(), self.settings.save(), self.face.close())),

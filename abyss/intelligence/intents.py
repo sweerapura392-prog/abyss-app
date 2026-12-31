@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
+from ..core.commands import DEFAULT_SITES
 from ..creature.personality_engine import PRESETS
 
 
@@ -11,6 +12,7 @@ from ..creature.personality_engine import PRESETS
 class Intent:
     name: str
     arg: Optional[str] = None
+    data: Optional[dict] = None
 
 
 _PATTERNS = [
@@ -28,8 +30,52 @@ _PATTERNS = [
 ]
 
 
+ENGINE_WORDS = "youtube|google|wikipedia|bing|duckduckgo|github|reddit|maps"
+_LOCAL_OPEN = {"settings", "the settings", "diagnostics", "the diagnostics", "stats", "the stats"}
+_CMD = [
+    ("docs_folder", r"^(?:open|show) (?:my |the )?(?:abyss )?(?:documents|files|notes) folder$", lambda m: {}),
+    ("pdf_chat", r"^save (?:this |the |our )?(?:conversation|chat)(?: as (?:a )?pdf| to pdf)?$", lambda m: {}),
+    ("pdf_about", r"^(?:make|create|write|generate)(?: me)?(?: a| an)? (?:pdf|document|doc)"
+                  r" (?:about|on|of|for|explaining) (.+)$", lambda m: {"topic": m.group(1)}),
+    ("pdf_text", r"^(?:make|create|write|save)(?: me)?(?: a| an)? pdf (?:saying|that says|with|containing|:)\s*(.+)$",
+     lambda m: {"text": m.group(1)}),
+    ("note", r"^(?:make|create|write|take|save)(?: me)?(?: a| an)?(?: quick)? note"
+             r"(?: (?:that|saying|to say))?\s*[:\-]?\s*(.+)$", lambda m: {"text": m.group(1)}),
+    ("note", r"^note\s*[:\-]\s*(.+)$", lambda m: {"text": m.group(1)}),
+    ("search", r"^play (.+?)(?: (?:on|in|from) youtube)?$",
+     lambda m: {"engine": "youtube", "query": m.group(1), "play": True}),
+    ("search", r"^(?:search|look up|google)\s+(.+?)\s+(?:on|in|using)\s+(" + ENGINE_WORDS + r")$",
+     lambda m: {"engine": m.group(2), "query": m.group(1)}),
+    ("search", r"^(?:search|look up|browse)\s+(" + ENGINE_WORDS + r")\s+(?:for\s+)?(.+)$",
+     lambda m: {"engine": m.group(1), "query": m.group(2)}),
+    ("search", r"^(?:search|look up|google)\s+(?:for\s+)?(.+)$", lambda m: {"engine": None, "query": m.group(1)}),
+    ("open_site", r"^(open|go to|launch|visit)\s+(.+)$", lambda m: {"verb": m.group(1).lower(), "target": m.group(2)}),
+]
+
+
+def _parse_command(t):
+    t = t.strip().rstrip(".!?").strip()
+    t = re.sub(r"^(?:please |can you |could you |hey abyss,? |abyss,? )+", "", t, flags=re.I)
+    for name, pat, build in _CMD:
+        m = re.match(pat, t, re.I)
+        if m:
+            data = build(m)
+            if name == "open_site":
+                tgt = data["target"].lower().strip()
+                if tgt in _LOCAL_OPEN:
+                    return None
+                # "go to sleep" must not become a website: "go to" needs a known site name or a real domain
+                if data["verb"] == "go to" and "." not in tgt and tgt not in DEFAULT_SITES:
+                    return None
+            return Intent(name, None, data)
+    return None
+
+
 def parse_intent(text) -> Optional[Intent]:
     t = (text or "").strip()
+    cmd = _parse_command(t)
+    if cmd:
+        return cmd
     low = t.lower().strip(" .!?")
     m = re.match(r"^(?:change|set|switch)(?: your)? personality to (\w+)$", low) or re.match(r"^be (\w+)$", low)
     if m and m.group(1) in PRESETS:
